@@ -166,7 +166,10 @@ test('two five-row league blocks lead the catalog; every row preserves playable 
     assert.equal(detail.meta.id,following.metas[2].id);
     assert(detail.meta.releaseInfo.startsWith('Freitag · '));
     const svg=await handle(new Request('https://addon.test'+prefix+`/poster/${league}/3.svg`),{SEASON:'2026'},fetcher);
-    assert.match(await svg.text(),/Freitag/);
+    const artwork=await svg.text();
+    const label=league==='bl3'?'3. Liga':'1. Bundesliga';
+    assert(artwork.includes('>'+label+'</text>'));
+    assert.match(artwork,/>Freitag · [^<]+ Uhr<\/text>/);
   }
   assert.deepEqual(manifest.catalogs.filter(c=>c.id.startsWith('defootball_bl2')).map(c=>c.name),['2. Bundesliga']);
   assert.deepEqual(manifest.catalogs.filter(c=>c.id.startsWith('defootball_ucl')).map(c=>c.name),['Champions League']);

@@ -31,7 +31,6 @@ test('screenshot clubs embed their crests in catalog posters and detail backgrou
     for(const art of [await makeMatchPoster(fixture,{name:'Champions League'},'21:00','Demnächst',image),
       await makeMatchBackground(fixture,image)]){
       assert.equal((art.match(/<image /g)||[]).length,2,`${home} / ${away}`);
-      assert(!art.includes('<circle'),'no initial-only fallback for screenshot clubs');
     }
   }
 });

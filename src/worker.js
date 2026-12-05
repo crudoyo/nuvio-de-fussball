@@ -27,7 +27,7 @@ import {sourceProviders,ADDON_NAME,MAX_CONFIG_LENGTH,safeUrls,decodeSettings,enc
 import {configurePage,installationPage} from './configure-page.js';
 import {handlePrivateAccess,privateAccessEnabled} from './private-access.js';
 export {encodeConfig,decodeConfig,manifestUrl} from './addon-config.js';
-export const VERSION = '0.6.7';
+export const VERSION = '0.6.8';
 const API = 'https://api.openligadb.de';
 // Public addons provide their own catalogs/stream endpoints.
 // PenguPlay's bare manifest has no Live TV settings: use the personal config URL.
@@ -208,7 +208,7 @@ function meta(m,league,origin,prefix='',statistics=null) {
 }
 function simulcastMeta(event,league,origin,prefix){
   const id=`${catalogId(league.shortcut)}_simulcast_${event.matchID}`,kickoff=dateLabel(event);
-  const artwork=league.shortcut+'-simulcast/1.png';
+  const artwork=league.shortcut+'-simulcast/1.png?v='+VERSION;
   return {id,type:'tv',name:league.name,description:kickoff,posterShape:'landscape',
     poster:`${origin}${prefix}/poster/${artwork}`,background:`${origin}${prefix}/background/${artwork}`,
     released:event.matchDateTimeUTC,releaseInfo:`${weekdayLabel(event)} · ${kickoff}`,behaviorHints:{defaultVideoId:id}};
@@ -540,7 +540,7 @@ async function handleAddon(request,env,fetcher,{accessPrefix='',invite}={}) {
         const games=await fixtures(league,env,fetcher,false);const game=games.find(x=>String(x.matchID)===image[3]);
         if(!game)return json({error:'Spiel nicht gefunden'},404);
         svg=image[1]==='background' ? await makeMatchBackground(game,fetcher) :
-          await makeMatchPoster(game,matchCompetition(game,league),dateLabel(game),status(game),fetcher);
+          await makeMatchPoster(game,league,[weekdayLabel(game),dateLabel(game)].filter(Boolean).join(' · '),status(game),fetcher);
       }
       if(image[4]==='svg')return new Response(svg,{headers:{'content-type':'image/svg+xml; charset=utf-8',...corsHeaders(300)}});
       const renderer=typeof env.__testPngRenderer==='function' ? env.__testPngRenderer :

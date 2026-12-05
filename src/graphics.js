@@ -94,16 +94,33 @@ function abbreviate(name) {
   return String(name || '?').replace(/\b(FC|SC|SV|VfL|1\.)\b/gi,'').trim()
     .split(/\s+/).filter(Boolean).slice(0, 3).map(x=>x[0]).join('').toUpperCase().slice(0,3) || '?';
 }
-function shortName(name) {
-  const n = String(name || 'Unbekannt').trim();
-  return n.length > 26 ? n.slice(0, 23).trimEnd() + '…' : n;
+function teamRow(name, badge, away) {
+  const x=away?578:36, y=away?229:103, labelX=away?558:162;
+  const words=name.trim().split(/\s+/);
+  const lines=[words.join(' ')];
+  if(lines[0].length>17 && words.length>1){
+    let split=1;
+    for(let i=2;i<words.length;i++){
+      if(Math.abs(words.slice(0,i).join(' ').length-words.slice(i).join(' ').length) <
+         Math.abs(words.slice(0,split).join(' ').length-words.slice(split).join(' ').length))split=i;
+    }
+    lines.splice(0,1,words.slice(0,split).join(' '),words.slice(split).join(' '));
+  }
+  const longest=Math.max(...lines.map(line=>line.length));
+  const size=Math.min(40,Math.floor(740/longest))||1;
+  const crest=badge
+    ? `<image href="${badge}" x="${x+9}" y="${y+9}" width="88" height="88" preserveAspectRatio="xMidYMid meet"/>`
+    : `<text x="${x+53}" y="${y+64}" text-anchor="middle" fill="#223955" font-weight="700" font-size="32">${escape(abbreviate(name))}</text>`;
+  return `<rect x="${x}" y="${y}" width="106" height="106" rx="18" fill="#edf3f8"/>${crest}
+    <text fill="#f3f7fc" font-size="${size}" text-anchor="${away?'end':'start'}">${lines.map((line,i)=>
+      `<tspan x="${labelX}" y="${y+53+size*.35+(i-(lines.length-1)/2)*size*1.08}">${escape(line)}</tspan>`).join('')}</text>`;
 }
-function badgeArt(name, url, x) {
-  const badge = url
-    ? '<image href="' + url + '" x="' + (x+15) + '" y="91" width="130" height="130" preserveAspectRatio="xMidYMid meet"/>'
-    : '<circle cx="' + (x+80) + '" cy="156" r="61" fill="#2b5060" stroke="#73d7aa" stroke-width="2"/><text x="' + (x+80) + '" y="169" font-family="Arial,sans-serif" font-size="31" fill="white" text-anchor="middle" font-weight="700">' + escape(abbreviate(name)) + '</text>';
-  const label = escape(shortName(name));
-  return badge + '<text x="' + (x+80) + '" y="255" font-family="Arial,sans-serif" font-size="' + (label.length>20?16:19) + '" fill="#fff" text-anchor="middle" font-weight="600">' + label + '</text>';
+
+export function competitionHeader(label){
+  return `<rect width="720" height="84" fill="#a2cafa"/>
+    <g transform="translate(56 42)" stroke="#15263a" stroke-width="2.4" stroke-linejoin="round" fill="none">
+      <circle r="17"/><path d="m0-7 7 5-3 8h-8l-3-8z M0-7v-10 M7-2l9-4 M4 6l6 8 M-4 6l-6 8 M-7-2l-9-4"/></g>
+    <text x="90" y="52" font-size="${Math.min(31,Math.floor(880/Math.max(1,label.length)))}" font-weight="700" fill="#15263a">${escape(label)}</text>`;
 }
 export async function teamBadgeData(team, fetcher = fetch) {
   // Prefer known raster crests; fall back to independently provided team data.
@@ -122,17 +139,16 @@ export async function teamBadgeData(team, fetcher = fetch) {
 export async function makeMatchPoster(match, competition, kickoffLabel, matchStatus, fetcher = fetch) {
   const home = match.team1?.teamName || 'Heim', away = match.team2?.teamName || 'Gast';
   const [left, right] = await Promise.all([teamBadgeData(match.team1,fetcher),teamBadgeData(match.team2,fetcher)]);
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405">'
-    + '<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#092a32"/><stop offset="1" stop-color="#173b46"/></linearGradient></defs>'
-    + '<rect width="720" height="405" fill="url(#bg)"/>'
-    + '<rect x="24" y="22" width="672" height="48" rx="11" fill="#ffffff" opacity=".10"/>'
-    + '<text x="360" y="53" text-anchor="middle" font-family="Arial,sans-serif" fill="#d5f7e8" font-size="22" font-weight="700">' + escape(competition.name) + '</text>'
-    + badgeArt(home,left,64) + badgeArt(away,right,496)
-    + '<text x="360" y="173" font-size="42" font-family="Arial,sans-serif" font-weight="800" fill="#8fe2bb" text-anchor="middle">VS</text>'
-    + '<rect x="116" y="296" width="488" height="77" rx="14" fill="#081e2b" opacity=".86"/>'
-    + '<text x="360" y="326" font-size="22" fill="#fff" font-family="Arial,sans-serif" text-anchor="middle">' + escape(kickoffLabel) + '</text>'
-    + '<text x="360" y="355" font-size="17" fill="#8fe2bb" font-family="Arial,sans-serif" text-anchor="middle">' + escape(matchStatus) + '</text>'
-    + '</svg>';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405" font-family="Roboto, sans-serif">
+    <rect width="720" height="405" fill="#142236"/>${competitionHeader(competition.name)}
+    ${teamRow(home,left,false)}
+    <path d="M188 220h132m80 0h132" fill="none" stroke="#43556b" stroke-width="1.5"/>
+    <text x="360" y="227" text-anchor="middle" font-size="20" fill="#b9c9dc">VS</text>
+    ${teamRow(away,right,true)}
+    <path d="M36 352h648" stroke="#43556b" stroke-width="1.5"/>
+    <text x="36" y="385" font-size="22" fill="#c6d5e6">${escape(kickoffLabel)}</text>
+    <text x="684" y="385" text-anchor="end" font-size="17" fill="#b2c4d9">${escape(matchStatus===kickoffLabel?'':matchStatus)}</text>
+  </svg>`;
 }
 
 /**
