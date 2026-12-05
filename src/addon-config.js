@@ -1,3 +1,10 @@
+export const sourceProviders=[
+  {name:'CNCVerse',host:'cncverse.dpdns.org',setup:'/',help:'Unter „Customize Sources & Catalogs“ Live Sports einrichten. Unter „Install Addon“ auf „Copy Addon Link“ klicken.'},
+  {name:'PenguPlay',host:'pengu.uk',setup:'/',help:'Live TV aktivieren und unter „Overview“ die Add-on-URL kopieren.'},
+  {name:'Nebula Sports',host:'sports.nebulapro.xyz',setup:'/sports',help:'Unter „Customize“ Football wählen. Mit „Save and get my link“ den persönlichen Link erstellen.'},
+  {name:'StremVerse',host:'stremverse1.alwaysdata.net',setup:'/configure',builtin:true},
+  {name:'Nuvio Live Sports',host:'nuviosports.xyz',setup:'/configure',builtin:true}
+];
 export const ADDON_NAME='SoccerDE';
 
 /** Portable, per-install settings. Existing {m:[...]} URLs remain compatible. */
@@ -56,7 +63,8 @@ export function installLinks(url){
   return {manifest:url,nuvio:'nuvio://'+rest,stremio:'stremio://'+rest,configure:url.replace(/manifest\.json$/,'configure')};
 }
 export function settingsFromForm(form,catalogs){
-  const raw=(form.get('sources')||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const raw=[...form.entries()].filter(([name])=>name==='sources'||sourceProviders.some(provider=>provider.host===name))
+    .flatMap(([,value])=>value.split(/\r?\n/)).map(s=>s.trim().replace(/^stremio:\/\//i,'https://')).filter(Boolean);
   if(raw.length>MAX_SOURCES)throw new Error('Bitte höchstens acht Streamquellen eintragen.');
   for(const [i,url] of raw.entries())if(!manifestUrl(url))throw new Error(`Streamquelle ${i+1} braucht eine gültige HTTPS-Adresse mit /manifest.json.`);
   const selected=form.getAll('catalog');

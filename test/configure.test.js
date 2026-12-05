@@ -125,3 +125,19 @@ test('form bodies have bounded size and direct app links keep the complete manif
   await assert.rejects(()=>readSettingsForm(new Request(origin+'/generate',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:'x='+('a'.repeat(32768))})),/groß/);
   await assert.rejects(()=>readSettingsForm(new Request(origin+'/generate',{method:'POST',body:'{}',headers:{'content-type':'application/json'}})),/formular/i);
 });
+
+test('five provider cards link to separate setup tabs and save their personal manifests',async()=>{
+  const {fetcher}=network();
+  const providers=[
+    ['cncverse.dpdns.org','/'],['pengu.uk','/'],['sports.nebulapro.xyz','/sports'],
+    ['stremverse1.alwaysdata.net','/configure'],['nuviosports.xyz','/configure']
+  ];
+  const fields=providers.map(([host])=>[host,'stremio://'+host+'/profile/manifest.json']);
+  const response=await handle(formRequest([['customize','1'],['catalog','defootball_bl1'],...fields]),{},fetcher);
+  const manifest=inputValue(await response.text(),'manifest-url');
+  const html=await(await handle(new Request(manifest.replace(/manifest.json$/,'configure')),{},fetcher)).text();
+  for(const [host,path] of providers){
+    assert(html.includes('href="https://'+host+path+'" target="_blank"'));
+    assert.equal(inputValue(html,host),'https://'+host+'/profile/manifest.json');
+  }
+});

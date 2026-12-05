@@ -56,7 +56,8 @@ test('providers diagnostic does not display personal URL or token and flags cata
   const r=await handle(new Request(uri),{},fetcher);
   assert.equal(r.status,200);
   const defaults=(await r.json()).providers;
-  assert.equal(defaults.length,2);
+  assert.equal(defaults.length,3);
+  assert(defaults.some(provider=>provider.name==='StremVerse'));
   assert(!defaults.some(provider=>provider.name.startsWith('Sports Streams')));
 });
 

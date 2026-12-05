@@ -14,6 +14,8 @@ function rankCatalog(c) {
   if (!c || !TYPES.has(c.type) || typeof c.id !== 'string') return -1;
   const label = `${c.id} ${c.name || ''}`;
   if (UNRELATED.test(label)||OTHER_SPORT.test(label)) return -1;
+  // CNCVerse uses compact identifiers even when the display name omits Live Events.
+  if (/(?:^|\.)cnc_(?:[a-z]*LiveEvents|LIVEEVENTSSD)_tv$/i.test(c.id)) return 60;
   if (FOOTBALL.test(label)) return 100;
   if (EVENT.test(label.replace(/[_-]/g,' '))) return 50;
   if (['sport','sports'].includes(c.type)&&(!c.name||/^sports?$/i.test(c.name))) return 20;

@@ -23,19 +23,23 @@ import {automaticDaddyStreams,automaticDaddyEventStreams,resolveDaddyChannel} fr
 import {handleDaddyPlayback} from './daddy-playback.js';
 import {withDaddyRelay} from './daddy-wide.js';
 import {leagueSimulcasts,simulcastArtwork,SIMULCAST_LEAGUES} from './league-simulcast.js';
-import {ADDON_NAME,MAX_CONFIG_LENGTH,safeUrls,decodeSettings,encodeSettings,selectedCatalogs,configuredPlayback,settingsFromForm,readSettingsForm} from './addon-config.js';
+import {sourceProviders,ADDON_NAME,MAX_CONFIG_LENGTH,safeUrls,decodeSettings,encodeSettings,selectedCatalogs,configuredPlayback,settingsFromForm,readSettingsForm} from './addon-config.js';
 import {configurePage,installationPage} from './configure-page.js';
 import {handlePrivateAccess,privateAccessEnabled} from './private-access.js';
 export {encodeConfig,decodeConfig,manifestUrl} from './addon-config.js';
-export const VERSION = '0.6.6';
+export const VERSION = '0.6.7';
 const API = 'https://api.openligadb.de';
 // Public addons provide their own catalogs/stream endpoints.
 // PenguPlay's bare manifest has no Live TV settings: use the personal config URL.
-const BUILTIN_MANIFESTS = [
-  'https://nuviosports.xyz/manifest.json'
-];
+const BUILTIN_MANIFESTS=sourceProviders.filter(provider=>provider.builtin)
+  .map(provider=>'https://'+provider.host+'/manifest.json');
 function streamSources(personal = []) {
-  return safeUrls([...personal, ...BUILTIN_MANIFESTS]);
+  const configured=safeUrls(personal);
+  const configuredHosts=new Set(configured.map(url=>new URL(url).hostname));
+  // Give distinct providers a turn before the public fallback of a personal manifest.
+  const defaults=BUILTIN_MANIFESTS.toSorted((a,b)=>
+    Number(configuredHosts.has(new URL(a).hostname))-Number(configuredHosts.has(new URL(b).hostname)));
+  return [...new Set([...configured,...defaults])];
 }
 const core = [
   ['bl1', '1. Bundesliga'], ['bl3', '3. Liga'], ['bl2', '2. Bundesliga'],
@@ -92,13 +96,13 @@ export function discoverLeagues(rows = [], extras='') {
     (coreOrder.get(a.shortcut.toLowerCase())??Infinity)-(coreOrder.get(b.shortcut.toLowerCase())??Infinity) ||
     a.name.localeCompare(b.name,'de'));
 }
-async function loadJSON(url, ttl, fetcher=fetch) {
+async function loadJSON(url, ttl, fetcher=fetch, useEdgeCache=true) {
   const cacheable=ttl>0,key=String(url),old=cacheable?memoryCache.get(key):null;
   if (old?.until > Date.now()) return old.value;
   if (old?.pending) return old.pending;
   const pending=(async()=>{
     const headers={accept:'application/json'};
-    const cache=cacheable&&typeof caches !== 'undefined' && caches.default ? caches.default : null;
+    const cache=useEdgeCache&&cacheable&&typeof caches !== 'undefined' && caches.default ? caches.default : null;
     const req=new Request(key,{headers});
     if (cache) {
       const hit=await cache.match(req);
@@ -262,39 +266,46 @@ export async function resolveStreams(game, sources, fetcher=fetch, env={},signal
     takeAddon();
     return fetcher(url,{...options,signal:AbortSignal.any([options.signal,addonSignal])});
   };
-  async function queryAddon(source){
-    const streams=[];
-    const addon=await loadJSON(source,3600,fetchAddon);
-    // Use the actual catalogs and optional search extras declared by the source.
-    // This includes the Nuvio Live Sports soccer catalog, not its replay hubs.
-    const requests=sportsCatalogRequests(addon,game);
-    const eventResponses=await Promise.allSettled(requests.map(c=>
-      loadJSON(addonPath(source,c.path),80,fetchAddon)
-        .then(json=>(Array.isArray(json.metas)?json.metas:[])
-          .map(m=>({...m,_type:m.type||c.type})))
-    ));
-    const events=new Map();
-    for(const m of eventResponses.filter(r=>r.status==='fulfilled').flatMap(r=>r.value)){
-      const key=String(m._type)+'/'+String(m.id);
-      if(m.id!=null&&!events.has(key))events.set(key,m);
+  const candidates=streamSources(sources);
+  // Three cold requests per provider cover manifest, event catalog and stream.
+  const batchSize=Math.min(candidates.length,5);
+  async function queryAddon(source,index){
+    const allowance=Math.floor(15/batchSize)+(index%batchSize<15%batchSize?1:0);
+    let remaining=allowance;
+    const fetchSource=(url,options)=>{
+      if(remaining<=0)throw new Error('request_limit');
+      remaining--;
+      return fetchAddon(url,options);
+    };
+    // Use isolate caching here: Cache API reads/writes also count as subrequests.
+    const read=(path,ttl)=>loadJSON(path,ttl,fetchSource,false);
+    const addon=await read(source,3600);
+    const seen=new Set(),streams=[];
+    for(const catalog of sportsCatalogRequests(addon,game)){
+      if(!remaining||addonSignal.aborted||seen.size>=4)break;
+      try{
+        const result=await read(addonPath(source,catalog.path),80);
+        const matches=(Array.isArray(result.metas)?result.metas:[])
+          .filter(event=>event?.id!=null)
+          .map(event=>({event,score:matchScore(game,event)}))
+          .filter(match=>match.score>=10).sort((a,b)=>b.score-a.score);
+        for(const {event} of matches){
+          if(!remaining||seen.size>=4)break;
+          const path='stream/'+encodeURIComponent(event.type||catalog.type)+'/'+encodeURIComponent(event.id)+'.json';
+          if(seen.has(path))continue;
+          seen.add(path);
+          const data=await read(addonPath(source,path),0).catch(()=>null);
+          if(Array.isArray(data?.streams))streams.push(...data.streams
+            .map(s=>forwardSportsStream(s,source,addon.name,!nativeOnly)).filter(Boolean).slice(0,12));
+        }
+      }catch{continue;}
     }
-    const matches=[...events.values()]
-      .map(m=>({m,score:matchScore(game,m)})).filter(x=>x.score>=10)
-      .sort((a,b)=>b.score-a.score).slice(0,4);
-    const variants=await Promise.allSettled(matches.map(async({m})=>{
-      const result=await loadJSON(addonPath(source,
-        'stream/'+encodeURIComponent(m._type)+'/'+encodeURIComponent(m.id)+'.json'),0,fetchAddon);
-      return (Array.isArray(result.streams)?result.streams:[])
-        .map(s=>forwardSportsStream(s,source,addon.name,!nativeOnly))
-        .filter(Boolean).slice(0,12);
-    }));
-    for(const v of variants)if(v.status==='fulfilled')streams.push(...v.value);
     return streams;
   }
   const addonTask=(async()=>{
-    const candidates=streamSources(sources),streams=[];
-    for(let i=0;i<candidates.length&&!addonSignal.aborted;i+=2){
-      const results=await Promise.allSettled(candidates.slice(i,i+2).map(queryAddon));
+    const streams=[];
+    for(let i=0;i<candidates.length&&!addonSignal.aborted;i+=batchSize){
+      const results=await Promise.allSettled(candidates.slice(i,i+batchSize).map(queryAddon));
       for(const result of results)if(result.status==='fulfilled')streams.push(...result.value);
     }
     return streams;
@@ -314,7 +325,8 @@ export async function diagnoseSources(personal=[], fetcher=fetch, env={},options
       url.includes('sportsfree.highfly.to')?'Sports Streams (Mirror 1)':
       url.includes('sportsfree-us2.highfly.to')?'Sports Streams (Mirror 2)':
       ['nuviosports.xyz','nuvio.moaqeel6679.my.id'].includes(new URL(url).hostname)?'Nuvio Live Sports':
-      url.includes('pengu.uk')?'PenguPlay':'Persönlicher Anbieter '+(i+1);
+      ({'pengu.uk':'PenguPlay','cncverse.dpdns.org':'CNCVerse',
+        'stremverse1.alwaysdata.net':'StremVerse','sports.nebulapro.xyz':'Nebula Sports'}[new URL(url).hostname]||'Persönlicher Anbieter '+(i+1));
     try {
       const manifest=await loadJSON(url,300,fetcher);
       const types=manifest.types||[];
@@ -365,7 +377,7 @@ async function handleAddon(request,env,fetcher,{accessPrefix='',invite}={}) {
       }catch(error){
         const chosen=form.getAll('catalog').filter(id=>/^defootball_[a-z0-9_-]{2,90}$/.test(id)).slice(0,256);
         return html(configurePage({version:VERSION,catalogs,settings:{m:[],c:chosen,b:form.get('browser')==='on'},
-          rawSources:form.get('sources')||'',browserAllowed,accessPrefix,invite,
+          submitted:form,browserAllowed,accessPrefix,invite,
           error:error.message}),400);
       }
       const authorizedPrefix=invite?await invite.activate():accessPrefix;

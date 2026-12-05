@@ -58,7 +58,8 @@ test('only documented numeric player ids are transformed into HTML web player UR
   for(const bad of ['1/../../etc','https://evil.example','',0,'3?redir=1'])
     assert.equal(daddyPlayerUrl(bad),null);
 });
-test('protected API key stays in Worker env and diagnostics never expose it',async()=>{
+test('protected API key stays in Worker env and diagnostics never expose it',async t=>{
+  t.mock.method(Date,'now',()=>Date.parse(fixture.matchDateTimeUTC));
   const secret='TEST_PRIVATE_DO_NOT_SHOW';
   const requested=[];
   const result=await getDaddySchedule({DADDY_API_KEY:secret},async url=>{
@@ -86,7 +87,8 @@ test('DaddyLive source diagnostics distinguish HTTP 403 from lack of football ev
   assert.equal(empty.reachable,true);
   assert.equal(empty.footballEvents,0);
 });
-test('Worker exposes documented HTML player only after explicit setting, not a fake HLS stream',async()=>{
+test('Worker exposes documented HTML player only after explicit setting, not a fake HLS stream',async t=>{
+  t.mock.method(Date,'now',()=>Date.parse(fixture.matchDateTimeUTC));
   const calls=[];
   const fetcher=async url=>{
     const u=String(url);calls.push(u);
@@ -119,7 +121,8 @@ test('Worker exposes documented HTML player only after explicit setting, not a f
   assert.equal(matchData.daddy.footballEvents,2);
 });
 
-test('public 301 redirect to the current JSON URL is followed safely',async()=>{
+test('public 301 redirect to the current JSON URL is followed safely',async t=>{
+  t.mock.method(Date,'now',()=>Date.parse(fixture.matchDateTimeUTC));
   const calls=[];let currentRequests=0;
   const result=await getDaddySchedule({},async(url,opt)=>{
     const u=String(url);calls.push({url:u,mode:opt.redirect});
